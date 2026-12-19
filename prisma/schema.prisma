@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Connected to private Neon PostgreSQL database
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  id               Int              @id @default(autoincrement())
+  name             String           @unique
+  defaultSlaRate   Decimal          @default(0)
+  slaEffectiveFrom String?          // YYYY-MM when current SLA rate took effect (avoids flagging prior months)
+  isActiveSla      Boolean          @default(true)
+  billingCycle     String           @default("MONTHLY") // MONTHLY, QUARTERLY, ANNUAL, AD_HOC
+  paidThroughMonth String?          // YYYY-MM e.g. "2026-11" when prepaid in advance
+  notes            String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  aliases        CustomerAlias[]
+  sdProjects     SdProject[]
+  incomeReceipts IncomeReceipt[]
+  bankTxs        BankTransaction[]
+}
+
+model CustomerAlias {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  aliasName  String   @unique
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+model TeamMember {
+  id                Int              @id @default(autoincrement())
+  name              String           @unique
+  role              String           @default("STAFF") // PARTNER, CUSTODIAN, COLLECTOR, STAFF
+  defaultSalary     Decimal          @default(0)
+  isActive          Boolean          @default(true)
+
+  collectedReceipts IncomeReceipt[]  @relation("CollectedBy")
+  custodyReceipts   IncomeReceipt[]  @relation("GivenTo")
+  paidExpenses      ExpenseEntry[]   @relation("ExpensePaidBy")
+  drawings          PartnerDrawing[]
+}
+
+model SdProject {
+  id             Int                @id @default(autoincrement())
+  orderNo        String             @unique
+  partyCustomerId Int?
+  partyName      String
+  projectType    String             @default("Software")
+  description    String
+  projectAmount  Decimal            @default(0)
+  referralAmount Decimal            @default(0)
+  netAmount      Decimal            @default(0)
+  recoveredBase  Decimal            @default(0) // Historical recoveries imported from Excel
+  developer      String?
+  startMonth     String?            // YYYY-MM
+  remarks        String?
+  status         String             @default("ACTIVE") // ACTIVE, COMPLETED, CANCELLED
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  partyCustomer  Customer?          @relation(fields: [partyCustomerId], references: [id], onDelete: SetNull)
+  allocations    IncomeAllocation[]
+}
+
+model UploadBatch {
+  id             Int                @id @default(autoincrement())
+  fiscalMonth    String             // YYYY-MM e.g. "2026-10"
+  sourceType     String             // BANK_PHOTO, INCOME_PHOTO, EXPENSE_PHOTO
+  fileName       String
+  imageDataUrl   String?            // Stored locally/privately for split-screen audit review
+  rawAiJson      String?
+  mathVerified   Boolean            @default(false)
+  mathSummary    String?
+  status         String             @default("PENDING_REVIEW") // PENDING_REVIEW, POSTED, ARCHIVED
+  createdAt      DateTime           @default(now())
+
+  bankTxs        BankTransaction[]
+  incomeReceipts IncomeReceipt[]
+  expenseEntries ExpenseEntry[]
+}
+
+model BankTransaction {
+  id              Int              @id @default(autoincrement())
+  uploadBatchId   Int?
+  postDate        DateTime
+  valueDate       DateTime?
+  description     String
+  chequeNo        String?
+  debit           Decimal          @default(0)
+  credit          Decimal          @default(0)
+  bankBalance     Decimal          @default(0)
+  txType          String           @default("DEPOSIT") // DEPOSIT, IBFT, RAAST, SWIFT, BTC, RENT, DONATION, RETURN, FEE, ADJUSTMENT
+  fiscalMonth     String           // Closing Talli month e.g. "2026-10"
+  customerId      Int?
+  note            String?
+  fingerprintHash String           @unique
+  reconcileStatus String           @default("NEEDS_REVIEW") // MATCHED, NEEDS_REVIEW, ANOMALY, IGNORED
+  anomalyReason   String?
+  isPosted        Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+
+  uploadBatch     UploadBatch?     @relation(fields: [uploadBatchId], references: [id], onDelete: SetNull)
+  customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  incomeReceipts  IncomeReceipt[]
+  expenseEntries  ExpenseEntry[]
+  partnerDrawings PartnerDrawing[]
+}
+
+model IncomeReceipt {
+  id              Int                @id @default(autoincrement())
+  uploadBatchId   Int?
+  receiptDate     DateTime
+  fiscalMonth     String             // YYYY-MM
+  customerId      Int?
+  rawCustomerName String
+  paymentMode     String             // CASH, CHEQUE, ONLINE
+  chequeNo        String?
+  totalAmount     Decimal
+  collectedById   Int?
+  givenToId       Int?
+  rawCollectedBy  String?
+  rawGivenTo      String?
+  isPostedOnSheet Boolean            @default(false)
+  linkedBankTxId  Int?
+  reconcileStatus String             @default("NEEDS_REVIEW") // MATCHED, NEEDS_REVIEW, ANOMALY
+  anomalyReason   String?
+  confidence      Float              @default(1.0)
+  notes           String?
+  createdAt       DateTime           @default(now())
+
+  uploadBatch     UploadBatch?       @relation(fields: [uploadBatchId], references: [id], onDelete: SetNull)
+  customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  collectedBy     TeamMember?        @relation("CollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
+  givenTo         TeamMember?        @relation("GivenTo", fields: [givenToId], references: [id], onDelete: SetNull)
+  linkedBankTx    BankTransaction?   @relation(fields: [linkedBankTxId], references: [id], onDelete: SetNull)
+  allocations     IncomeAllocation[]
+}
+
+model IncomeAllocation {
+  id            Int           @id @default(autoincrement())
+  receiptId     Int
+  category      String        // SLA, SOFTWARE, VISIT, MACHINE, MR, OTHER
+  amount        Decimal
+  coverageMonth String        // YYYY-MM (allows multi-month SLA spreading)
+  sdProjectId   Int?
+  notes         String?
+
+  receipt       IncomeReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  sdProject     SdProject?    @relation(fields: [sdProjectId], references: [id], onDelete: SetNull)
+}
+
+model ExpenseEntry {
+  id              Int              @id @default(autoincrement())
+  uploadBatchId   Int?
+  expenseDate     DateTime
+  fiscalMonth     String           // YYYY-MM
+  category        String           // SALARY, OFFICE, RENT, HARDWARE, DONATION_PAID, BANK_FEE, BONUS, OTHER
+  description     String
+  amount          Decimal
+  paymentMode     String           @default("CASH") // CASH, BANK
+  paidById        Int?
+  rawPaidBy       String?
+  linkedBankTxId  Int?
+  isPostedOnSheet Boolean          @default(false)
+  reconcileStatus String           @default("MATCHED") // MATCHED, NEEDS_REVIEW, ANOMALY
+  anomalyReason   String?
+  confidence      Float            @default(1.0)
+  createdAt       DateTime         @default(now())
+
+  uploadBatch     UploadBatch?     @relation(fields: [uploadBatchId], references: [id], onDelete: SetNull)
+  paidBy          TeamMember?      @relation("ExpensePaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+  linkedBankTx    BankTransaction? @relation(fields: [linkedBankTxId], references: [id], onDelete: SetNull)
+}
+
+model PartnerDrawing {
+  id             Int              @id @default(autoincrement())
+  entryDate      DateTime
+  fiscalMonth    String           // YYYY-MM
+  memberId       Int
+  amount         Decimal
+  paymentMode    String           @default("CASH") // CASH, BANK
+  linkedBankTxId Int?
+  notes          String?
+  createdAt      DateTime         @default(now())
+
+  member         TeamMember       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  linkedBankTx   BankTransaction? @relation(fields: [linkedBankTxId], references: [id], onDelete: SetNull)
+}
+
+model MonthlyClosing {
+  id              Int      @id @default(autoincrement())
+  fiscalYear      String   // e.g. "26-27"
+  fiscalMonth     String   @unique // YYYY-MM e.g. "2026-10"
+  bankOpening     Decimal  @default(0)
+  cashOpening     Decimal  @default(0)
+  donationOpening Decimal  @default(0)
+  isLocked        Boolean  @default(false)
+  closingNotes    String?
+  updatedAt       DateTime @updatedAt
+}
+
+model AsimPayout {
+  id              Int      @id @default(autoincrement())
+  entryDate       DateTime
+  fiscalYear      String   @default("26-27")
+  fiscalMonth     String   // YYYY-MM
+  totalAmount     Decimal
+  description     String
+  salaryPart      Decimal  @default(0)
+  aristocratPart  Decimal  @default(0)
+  aiSubPart       Decimal  @default(0)
+  sharePart       Decimal  @default(0)
+  linkedDrawingId Int?     // Synced 1-to-1 with PartnerDrawing (Asim - Taken)
+  createdAt       DateTime @default(now())
+}
