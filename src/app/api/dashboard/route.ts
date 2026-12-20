@@ -113,8 +113,17 @@ export async function GET(req: Request) {
       fyReceipts.filter((r) => r.reconcileStatus === "NEEDS_REVIEW").length +
       fyExpenses.filter((e) => e.reconcileStatus === "NEEDS_REVIEW").length;
 
-    // Use Oct-26 (current open month) for pending SLA list
-    const octSummary = await getMonthlyFinancialSummary("2026-10");
+    // Use the latest active month inside the selected FY for pending SLA list
+    const activeFyMonths = fyMonths.filter(
+      (m) =>
+        fyReceipts.some((r) => r.fiscalMonth === m) ||
+        fyBankTxs.some((b) => b.fiscalMonth === m)
+    );
+    const refMonth =
+      fy === "26-27"
+        ? "2026-10"
+        : activeFyMonths[activeFyMonths.length - 1] || fyMonths[fyMonths.length - 1];
+    const refSummary = await getMonthlyFinancialSummary(refMonth);
 
     summary = {
       fiscalMonth: "ALL",
@@ -140,7 +149,7 @@ export async function GET(req: Request) {
       donationPaid,
       donationPayable,
       custodyBreakdown: [],
-      missingSlaCustomers: octSummary.missingSlaCustomers,
+      missingSlaCustomers: refSummary.missingSlaCustomers,
       anomaliesCount,
       reviewCount,
     };

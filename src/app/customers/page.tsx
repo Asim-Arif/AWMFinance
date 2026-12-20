@@ -114,6 +114,15 @@ function CustomerLedgerContent() {
     c.name.toLowerCase().includes(search.toLowerCase())
   );
 
+  // Auto-load the first matching customer when user types in the search box
+  useEffect(() => {
+    if (!search.trim() || filteredCustomers.length === 0) return;
+    const stillVisible = filteredCustomers.some((c) => String(c.id) === selectedId);
+    if (!stillVisible) {
+      setSelectedId(String(filteredCustomers[0].id));
+    }
+  }, [search, filteredCustomers, selectedId]);
+
   const sel = data?.selected;
   const t = data?.totals;
 
