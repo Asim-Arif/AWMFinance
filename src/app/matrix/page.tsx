@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Search, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -186,7 +187,12 @@ function MatrixContent() {
                 {rows.map((r) => (
                   <tr key={r.customerId} className="hover:bg-slate-50/80">
                     <td className="sticky left-0 z-10 bg-white py-2.5 px-4 font-semibold text-slate-800 border-r border-slate-100">
-                      {r.name}
+                      <Link
+                        href={`/customers?customerId=${r.customerId}&month=${month}`}
+                        className="hover:text-indigo-600 hover:underline underline-offset-2"
+                      >
+                        {r.name}
+                      </Link>
                     </td>
                     <td className="py-2.5 px-3 text-right text-slate-500 border-r border-slate-100">
                       {r.contractRate > 0 ? formatPKR(r.contractRate) : "—"}
