@@ -15,7 +15,7 @@ import {
   UserCheck,
   BookUser,
 } from "lucide-react";
-import { formatFiscalMonth } from "@/lib/money";
+import { formatFiscalMonth, getFiscalYear, getFiscalYearMonths } from "@/lib/money";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
@@ -27,14 +27,13 @@ const NAV_ITEMS = [
   { href: "/my-account", label: "My Account (Asim)", icon: UserCheck },
 ];
 
-const FY_26_27_MONTHS = [
-  "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
-  "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06",
-];
+const ALL_FISCAL_YEARS = ["26-27", "25-26", "24-25", "23-24", "22-23", "21-22", "20-21"];
 
 interface AppShellProps {
   month: string;
   onMonthChange?: (m: string) => void;
+  fiscalYear?: string;
+  onFiscalYearChange?: (fy: string) => void;
   allowAllFy?: boolean;
   title: string;
   subtitle?: string;
@@ -45,6 +44,8 @@ interface AppShellProps {
 export function AppShell({
   month,
   onMonthChange,
+  fiscalYear,
+  onFiscalYearChange,
   allowAllFy = false,
   title,
   subtitle,
@@ -52,7 +53,9 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const pathname = usePathname();
-  const linkMonth = month === "ALL" ? "2026-10" : month;
+  const activeFy = fiscalYear || (month === "ALL" ? "26-27" : getFiscalYear(month));
+  const fyMonths = getFiscalYearMonths(activeFy);
+  const linkMonth = month === "ALL" ? (activeFy === "26-27" ? "2026-10" : fyMonths[0]) : month;
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50/90">
@@ -103,7 +106,7 @@ export function AppShell({
             Export Excel Backup
           </a>
           <p className="mt-2.5 text-[11px] text-center text-slate-400">
-            100% Exact PKR • FY 26–27
+            100% Exact PKR • FY {activeFy}
           </p>
         </div>
       </aside>
@@ -119,15 +122,37 @@ export function AppShell({
 
           <div className="flex items-center gap-2.5">
             {onMonthChange && (
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-3 py-1.5">
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/90 rounded-xl px-2.5 py-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                <select
+                  value={activeFy}
+                  onChange={(e) => {
+                    const nextFy = e.target.value;
+                    if (onFiscalYearChange) {
+                      onFiscalYearChange(nextFy);
+                    }
+                    if (allowAllFy && month === "ALL") {
+                      return;
+                    }
+                    const nextMonths = getFiscalYearMonths(nextFy);
+                    onMonthChange(nextFy === "26-27" ? "2026-10" : nextMonths[0]);
+                  }}
+                  className="bg-transparent text-xs font-bold text-indigo-700 focus:outline-none cursor-pointer pr-1 border-r border-slate-200"
+                  title="Switch Fiscal Year"
+                >
+                  {ALL_FISCAL_YEARS.map((fy) => (
+                    <option key={fy} value={fy}>
+                      FY {fy}
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={month}
                   onChange={(e) => onMonthChange(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                  className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pl-1"
                 >
-                  {allowAllFy && <option value="ALL">Full FY 26–27</option>}
-                  {FY_26_27_MONTHS.map((m) => (
+                  {allowAllFy && <option value="ALL">Full FY {activeFy}</option>}
+                  {fyMonths.map((m) => (
                     <option key={m} value={m}>
                       {formatFiscalMonth(m)}
                     </option>

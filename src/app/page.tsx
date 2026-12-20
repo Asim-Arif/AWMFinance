@@ -70,13 +70,14 @@ interface DashboardData {
 
 function DashboardContent() {
   const params = useSearchParams();
-  // Default to "ALL" (Full FY 26-27 overall totals) unless a specific month is chosen
+  // Default to "ALL" (Full FY overall totals) unless a specific month is chosen
+  const [fiscalYear, setFiscalYear] = useState(params.get("fy") || "26-27");
   const [month, setMonth] = useState(params.get("month") || "ALL");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
   const isAll = month === "ALL";
-  const linkMonth = isAll ? "2026-10" : month;
+  const linkMonth = isAll ? (fiscalYear === "26-27" ? "2026-10" : `20${fiscalYear.slice(0, 2)}-07`) : month;
 
   // PowerBI-style cross-filter: clicking the already-selected month clears back to Full FY totals!
   function handleToggleMonth(m: string) {
@@ -85,11 +86,11 @@ function DashboardContent() {
 
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/dashboard?month=${month}`)
+    fetch(`/api/dashboard?month=${month}&fy=${fiscalYear}`)
       .then((r) => r.json())
       .then((d) => setData(d))
       .finally(() => setLoading(false));
-  }, [month]);
+  }, [month, fiscalYear]);
 
   const s = data?.summary;
   const maxTrend = Math.max(
@@ -103,6 +104,11 @@ function DashboardContent() {
     <AppShell
       month={month}
       onMonthChange={setMonth}
+      fiscalYear={fiscalYear}
+      onFiscalYearChange={(fy) => {
+        setFiscalYear(fy);
+        setMonth("ALL");
+      }}
       allowAllFy
       title={
         isAll
