@@ -14,6 +14,7 @@ import {
   Calendar,
   UserCheck,
   BookUser,
+  ClockAlert,
 } from "lucide-react";
 import { formatFiscalMonth, getFiscalYear, getFiscalYearMonths } from "@/lib/money";
 
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { href: "/reconcile", label: "Photo Intake & Audit", icon: ScanLine },
   { href: "/closing", label: "Monthly Closing", icon: Scale },
   { href: "/matrix", label: "Contracts Matrix", icon: Grid3X3 },
+  { href: "/pending-sla", label: "Pending SLA", icon: ClockAlert },
   { href: "/customers", label: "Customer Ledger", icon: BookUser },
   { href: "/ledgers", label: "Bank & SD Ledgers", icon: Landmark },
   { href: "/my-account", label: "My Account (Asim)", icon: UserCheck },
