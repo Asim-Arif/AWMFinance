@@ -19,6 +19,7 @@ import {
   MessageSquareText,
   Scissors,
   X,
+  Plus,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { formatFiscalMonth, formatPKR, getPreviousMonth, roundPKR } from "@/lib/money";
@@ -121,6 +122,57 @@ function ReconcileContent() {
   const [splitLines, setSplitLines] = useState<
     Array<{ category: string; amount: number; coverageMonth: string }>
   >([]);
+
+  // Manual Entry Modal state (off-sheet Income or Expense)
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualKind, setManualKind] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+  const [manDate, setManDate] = useState(`${month}-15`);
+  const [manCustomerId, setManCustomerId] = useState("");
+  const [manRawCustomer, setManRawCustomer] = useState("");
+  const [manCategory, setManCategory] = useState("OFFICE");
+  const [manMode, setManMode] = useState("CASH");
+  const [manChq, setManChq] = useState("");
+  const [manDesc, setManDesc] = useState("");
+  const [manAmount, setManAmount] = useState("");
+  const [manSaving, setManSaving] = useState(false);
+
+  async function handleManualSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!manAmount || Number(manAmount) <= 0) return;
+    setManSaving(true);
+    try {
+      if (manualKind === "INCOME") {
+        await patchReconcile({
+          action: "ADD_MANUAL_INCOME",
+          receiptDate: manDate,
+          customerId: manCustomerId ? Number(manCustomerId) : null,
+          rawCustomerName: manRawCustomer,
+          category: manCategory,
+          paymentMode: manMode,
+          chequeNo: manChq || null,
+          amount: Number(manAmount),
+          notes: manDesc || "Manual Entry",
+        });
+        setActiveTab("INCOME");
+      } else {
+        await patchReconcile({
+          action: "ADD_MANUAL_EXPENSE",
+          expenseDate: manDate,
+          category: manCategory,
+          description: manDesc,
+          amount: Number(manAmount),
+          paymentMode: manMode,
+        });
+        setActiveTab("EXPENSE");
+      }
+      setShowManualModal(false);
+      setManAmount("");
+      setManDesc("");
+      setManChq("");
+    } finally {
+      setManSaving(false);
+    }
+  }
 
   function openSplitModal(r: IncomeReceipt) {
     setSplitReceipt(r);
@@ -282,6 +334,19 @@ function ReconcileContent() {
             {isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
             {isLocked ? "Month Locked" : "Open for Editing"}
           </span>
+          <button
+            onClick={() => {
+              setManDate(`${month}-15`);
+              setManualKind(activeTab === "INCOME" ? "INCOME" : "EXPENSE");
+              setManCategory(activeTab === "INCOME" ? "SLA" : "OFFICE");
+              setShowManualModal(true);
+            }}
+            disabled={isLocked}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Manual Entry
+          </button>
           <button
             onClick={() => patchReconcile({ action: "RUN_RECONCILE" })}
             disabled={isLocked}
@@ -919,6 +984,217 @@ function ReconcileContent() {
           </div>
         </div>
       </div>
+
+      {/* Manual Income / Expense Entry Modal */}
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleManualSubmit}
+            className="bg-white rounded-2xl shadow-2xl ring-1 ring-slate-200 w-full max-w-md overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Add Manual Entry — {formatFiscalMonth(month)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              {/* Income vs Expense Toggle */}
+              <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualKind("EXPENSE");
+                    setManCategory("OFFICE");
+                  }}
+                  className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                    manualKind === "EXPENSE" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                  }`}
+                >
+                  Expense
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualKind("INCOME");
+                    setManCategory("SLA");
+                  }}
+                  className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                    manualKind === "INCOME" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                  }`}
+                >
+                  Income
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={manDate}
+                    onChange={(e) => setManDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Amount (PKR)</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="e.g. 7500"
+                    value={manAmount}
+                    onChange={(e) => setManAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {manualKind === "INCOME" ? (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Customer</label>
+                    <select
+                      value={manCustomerId}
+                      onChange={(e) => setManCustomerId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                    >
+                      <option value="">— Select existing or type new below —</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {!manCustomerId && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Party / Customer Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Sabri, Bonzer"
+                        value={manRawCustomer}
+                        onChange={(e) => setManRawCustomer(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                      />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Category</label>
+                      <select
+                        value={manCategory}
+                        onChange={(e) => setManCategory(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                      >
+                        {["SLA", "SOFTWARE", "VISIT", "MACHINE", "MR", "OTHER"].map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Payment Mode</label>
+                      <select
+                        value={manMode}
+                        onChange={(e) => setManMode(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="CHEQUE">Cheque</option>
+                        <option value="ONLINE">Online</option>
+                      </select>
+                    </div>
+                  </div>
+                  {manMode === "CHEQUE" && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Cheque # (optional)</label>
+                      <input
+                        type="text"
+                        value={manChq}
+                        onChange={(e) => setManChq(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 tabular-nums"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Note (optional)</label>
+                    <input
+                      type="text"
+                      value={manDesc}
+                      onChange={(e) => setManDesc(e.target.value)}
+                      placeholder="e.g. Direct cash software payment"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Expense Description</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Laptop Repair, Arfan Mobile, Courier"
+                      value={manDesc}
+                      onChange={(e) => setManDesc(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Category</label>
+                      <select
+                        value={manCategory}
+                        onChange={(e) => setManCategory(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                      >
+                        {["OFFICE", "SALARY", "RENT", "HARDWARE", "DONATION_PAID", "BONUS", "OTHER"].map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Paid Via</label>
+                      <select
+                        value={manMode}
+                        onChange={(e) => setManMode(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                      >
+                        <option value="CASH">Cash (Arfan)</option>
+                        <option value="BANK">Bank</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={manSaving}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+                >
+                  {manSaving ? "Saving..." : `Save ${manualKind === "INCOME" ? "Income" : "Expense"}`}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Split / Multi-Month Spread Modal */}
       {splitReceipt && (

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Lock, Users, HeartHandshake, Plus, CheckCircle2, PieChart, Table2 } from "lucide-react";
+import { Lock, Users, HeartHandshake, Plus, CheckCircle2, PieChart, Table2, SlidersHorizontal, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { formatFiscalMonth, formatPKR, getFiscalYear } from "@/lib/money";
 
@@ -93,12 +93,26 @@ interface YearlySummaryPayload {
   }>;
 }
 
+interface FixedExpenseItem {
+  id: number;
+  name: string;
+  category: string;
+  amount: number;
+  paymentMode: string;
+  isActive: boolean;
+}
+
 function ClosingContent() {
   const params = useSearchParams();
   const [month, setMonth] = useState(params.get("month") || "2026-10");
-  const [viewTab, setViewTab] = useState<"MONTHLY" | "YEARLY" | "SALARIES">("MONTHLY");
+  const [viewTab, setViewTab] = useState<"MONTHLY" | "YEARLY" | "SALARIES" | "FIXED">("MONTHLY");
   const [data, setData] = useState<ClosingPayload | null>(null);
   const [yearly, setYearly] = useState<YearlySummaryPayload | null>(null);
+  const [fixedItems, setFixedItems] = useState<FixedExpenseItem[]>([]);
+  const [fixedTotal, setFixedTotal] = useState(0);
+  const [newFixName, setNewFixName] = useState("");
+  const [newFixCat, setNewFixCat] = useState("OFFICE");
+  const [newFixAmt, setNewFixAmt] = useState("");
   const [memberId, setMemberId] = useState("");
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState("CASH");
@@ -108,12 +122,16 @@ function ClosingContent() {
   const fy = getFiscalYear(month);
 
   const load = useCallback(async () => {
-    const [r1, r2] = await Promise.all([
+    const [r1, r2, r3] = await Promise.all([
       fetch(`/api/reconcile?month=${month}`),
       fetch(`/api/yearly-summary?fy=${fy}`),
+      fetch(`/api/fixed-expenses`),
     ]);
     setData(await r1.json());
     setYearly(await r2.json());
+    const fx = await r3.json();
+    setFixedItems(fx.items || []);
+    setFixedTotal(fx.totalActive || 0);
   }, [month, fy]);
 
   useEffect(() => {
@@ -163,14 +181,14 @@ function ClosingContent() {
           <button
             onClick={() =>
               runAction(
-                { action: "COPY_SALARIES" },
-                "Default monthly staff salaries populated."
+                { action: "POPULATE_FIXED_EXPENSES" },
+                `Populated all active Fix Monthly Expenses (Salaries + Arfan Mobile + AI Sub = Rs. ${formatPKR(fixedTotal)}) for ${formatFiscalMonth(month)}.`
               )
             }
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 ring-1 ring-slate-200 text-xs font-semibold cursor-pointer"
           >
             <Users className="w-3.5 h-3.5" />
-            Populate Monthly Salaries
+            Populate Fix Monthly Expenses
           </button>
           {s?.isLocked ? (
             <button
@@ -238,9 +256,179 @@ function ClosingContent() {
           <Users className="w-3.5 h-3.5" />
           Salaries &amp; Total Payout
         </button>
+        <button
+          onClick={() => setViewTab("FIXED")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            viewTab === "FIXED" ? "bg-indigo-600 text-white shadow-2xs" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Manage Fix Expenses ({fixedItems.filter((f) => f.isActive).length})
+        </button>
       </div>
 
-      {viewTab === "SALARIES" && yearly ? (
+      {viewTab === "FIXED" ? (
+        <div className="space-y-5">
+          {/* Add New Fixed Monthly Charge */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newFixName.trim() || !newFixAmt) return;
+              await fetch("/api/fixed-expenses", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  name: newFixName,
+                  category: newFixCat,
+                  amount: Number(newFixAmt),
+                  paymentMode: "CASH",
+                }),
+              });
+              setNewFixName("");
+              setNewFixAmt("");
+              setStatusMsg(`Added "${newFixName}" to Fix Monthly Expenses.`);
+              await load();
+            }}
+            className="bg-white rounded-2xl ring-1 ring-slate-200/80 shadow-2xs p-4 flex flex-wrap items-center gap-3 text-xs"
+          >
+            <input
+              type="text"
+              required
+              placeholder="New fixed charge (e.g. Salary-NewDev or Internet Bill)"
+              value={newFixName}
+              onChange={(e) => setNewFixName(e.target.value)}
+              className="flex-1 min-w-[220px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white"
+            />
+            <select
+              value={newFixCat}
+              onChange={(e) => setNewFixCat(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-semibold"
+            >
+              <option value="SALARY">SALARY</option>
+              <option value="OFFICE">OFFICE</option>
+              <option value="RENT">RENT</option>
+              <option value="OTHER">OTHER</option>
+            </select>
+            <input
+              type="number"
+              required
+              placeholder="Monthly Amount (PKR)"
+              value={newFixAmt}
+              onChange={(e) => setNewFixAmt(e.target.value)}
+              className="w-40 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold tabular-nums focus:bg-white"
+            />
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Fix Charge
+            </button>
+          </form>
+
+          {/* Manageable Table of Fixed Monthly Charges */}
+          <div className="bg-white rounded-2xl ring-1 ring-slate-200/80 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Fix Monthly Expenses Template (Salaries + Recurring Office Charges)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Revise any salary or recurring charge below — used whenever you click &quot;Populate Fix Monthly Expenses&quot;
+                </p>
+              </div>
+              <div className="text-xs font-bold text-slate-900 tabular-nums">
+                Active Monthly Total: Rs. {formatPKR(fixedTotal)}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs tabular-nums">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="py-3 px-4">Expense Name</th>
+                    <th className="py-3 px-3">Category</th>
+                    <th className="py-3 px-4 text-right">Monthly Amount (PKR)</th>
+                    <th className="py-3 px-3 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Delete</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {fixedItems.map((item) => (
+                    <tr key={item.id} className={`hover:bg-slate-50/80 ${!item.isActive ? "opacity-50" : ""}`}>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900">{item.name}</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            item.category === "SALARY"
+                              ? "bg-indigo-50 text-indigo-700"
+                              : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {item.category}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <input
+                          type="number"
+                          defaultValue={item.amount}
+                          onBlur={async (e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val) && val !== item.amount) {
+                              await fetch("/api/fixed-expenses", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ id: item.id, amount: val }),
+                              });
+                              setStatusMsg(`Updated "${item.name}" to Rs. ${formatPKR(val)}.`);
+                              await load();
+                            }
+                          }}
+                          className="w-28 text-right px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-400 font-bold text-slate-900 tabular-nums"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <button
+                          onClick={async () => {
+                            await fetch("/api/fixed-expenses", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: item.id, isActive: !item.isActive }),
+                            });
+                            await load();
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-semibold cursor-pointer ${
+                            item.isActive
+                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {item.isActive ? "Active" : "Paused"}
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          onClick={async () => {
+                            await fetch("/api/fixed-expenses", {
+                              method: "DELETE",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: item.id }),
+                            });
+                            await load();
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Remove fixed charge"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : viewTab === "SALARIES" && yearly ? (
         <div className="space-y-6">
           {/* Partner Total Compensation (Salary + Profit Share) */}
           <div className="bg-white rounded-2xl ring-1 ring-slate-200/80 shadow-2xs overflow-hidden">

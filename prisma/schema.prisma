@@ -219,3 +219,14 @@ model AsimPayout {
   linkedDrawingId Int?     // Synced 1-to-1 with PartnerDrawing (Asim - Taken)
   createdAt       DateTime @default(now())
 }
+
+model FixedMonthlyExpense {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  category    String   @default("SALARY") // SALARY, OFFICE, RENT, OTHER
+  amount      Decimal  @default(0)
+  paymentMode String   @default("CASH")   // CASH, BANK
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  updatedAt   DateTime @updatedAt
+}

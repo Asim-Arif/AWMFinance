@@ -276,27 +276,26 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (action === "COPY_SALARIES" && fiscalMonth) {
-      const salaried = await prisma.teamMember.findMany({
-        where: { isActive: true, defaultSalary: { gt: 0 } },
+    if ((action === "COPY_SALARIES" || action === "POPULATE_FIXED_EXPENSES") && fiscalMonth) {
+      const fixedItems = await prisma.fixedMonthlyExpense.findMany({
+        where: { isActive: true, amount: { gt: 0 } },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       });
-      const [y, m] = fiscalMonth.split("-").map(Number);
-      const d = new Date(y, m - 1, 1);
+      const d = new Date(`${fiscalMonth}-01T12:00:00Z`);
       let created = 0;
-      for (const s of salaried) {
-        const desc = `Salary-${s.name}`;
+      for (const f of fixedItems) {
         const exists = await prisma.expenseEntry.findFirst({
-          where: { fiscalMonth, description: desc },
+          where: { fiscalMonth, description: f.name },
         });
         if (!exists) {
           await prisma.expenseEntry.create({
             data: {
               expenseDate: d,
               fiscalMonth,
-              category: "SALARY",
-              description: desc,
-              amount: s.defaultSalary,
-              paymentMode: "CASH",
+              category: f.category,
+              description: f.name,
+              amount: f.amount,
+              paymentMode: f.paymentMode,
               isPostedOnSheet: true,
               reconcileStatus: "MATCHED",
             },
@@ -305,6 +304,72 @@ export async function PATCH(req: Request) {
         }
       }
       return NextResponse.json({ ok: true, created });
+    }
+
+    if (action === "ADD_MANUAL_INCOME" && fiscalMonth) {
+      const { receiptDate, customerId, rawCustomerName, category, paymentMode, chequeNo, amount, notes } = body;
+      const amt = roundPKR(Number(amount || 0));
+      if (amt <= 0) return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 });
+
+      let custName = String(rawCustomerName || "").trim();
+      if (customerId) {
+        const c = await prisma.customer.findUnique({ where: { id: Number(customerId) } });
+        if (c) custName = c.name;
+      }
+      if (!custName) custName = "Manual Entry";
+
+      const iso = receiptDate && /^\d{4}-\d{2}-\d{2}/.test(receiptDate)
+        ? receiptDate.slice(0, 10)
+        : `${fiscalMonth}-15`;
+
+      await prisma.incomeReceipt.create({
+        data: {
+          receiptDate: new Date(`${iso}T12:00:00Z`),
+          fiscalMonth,
+          customerId: customerId ? Number(customerId) : null,
+          rawCustomerName: custName,
+          paymentMode: paymentMode || "CASH",
+          chequeNo: chequeNo ? String(chequeNo).trim() : null,
+          totalAmount: amt,
+          isPostedOnSheet: false,
+          reconcileStatus: "MATCHED",
+          notes: notes ? String(notes).trim() : "Manual Entry",
+          allocations: {
+            create: {
+              category: category || "SLA",
+              amount: amt,
+              coverageMonth: fiscalMonth,
+            },
+          },
+        },
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "ADD_MANUAL_EXPENSE" && fiscalMonth) {
+      const { expenseDate, category, description, amount, paymentMode } = body;
+      const amt = roundPKR(Number(amount || 0));
+      const desc = String(description || "").trim();
+      if (!desc || amt <= 0) {
+        return NextResponse.json({ error: "Description and positive amount are required" }, { status: 400 });
+      }
+      const iso = expenseDate && /^\d{4}-\d{2}-\d{2}/.test(expenseDate)
+        ? expenseDate.slice(0, 10)
+        : `${fiscalMonth}-15`;
+
+      await prisma.expenseEntry.create({
+        data: {
+          expenseDate: new Date(`${iso}T12:00:00Z`),
+          fiscalMonth,
+          category: category || "OFFICE",
+          description: desc,
+          amount: amt,
+          paymentMode: paymentMode || "CASH",
+          isPostedOnSheet: false,
+          reconcileStatus: "MATCHED",
+        },
+      });
+      return NextResponse.json({ ok: true });
     }
 
     if (action === "ADD_DRAWING") {
