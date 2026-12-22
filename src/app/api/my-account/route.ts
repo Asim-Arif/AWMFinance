@@ -122,7 +122,9 @@ export async function POST(req: Request) {
       aristocratPart,
       aiSubPart,
       sharePart,
+      paymentMode,
     } = body;
+    const mode = paymentMode === "BANK" ? "BANK" : "CASH";
 
     const total = roundPKR(Number(totalAmount || 0));
     const sal = roundPKR(Number(salaryPart || 0));
@@ -161,7 +163,7 @@ export async function POST(req: Request) {
           fiscalMonth,
           memberId: asim.id,
           amount: shr,
-          paymentMode: "BANK",
+          paymentMode: mode,
           notes: `Asim Share from My Account: ${String(description || "").slice(0, 100)}`,
         },
       });
