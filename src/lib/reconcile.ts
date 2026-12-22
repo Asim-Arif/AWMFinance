@@ -79,19 +79,108 @@ export async function runReconciliation(fiscalMonth: string) {
   ]);
 
   const linkedBankIds = new Set<number>();
+  for (const r of receipts) {
+    if (r.linkedBankTxId) linkedBankIds.add(r.linkedBankTxId);
+  }
+
+  // Helper to locate an unlinked bank transaction for a CHEQUE or ONLINE receipt
+  const findMatchingBankTx = (receipt: (typeof receipts)[number], amt: number) => {
+    const rTime = receipt.receiptDate.getTime();
+    const dayMs = 86400000;
+    let chequeMismatchFlag: string | null = null;
+
+    // Priority 1: Suffix cheque number + exact amount match
+    if (receipt.chequeNo) {
+      const chqMatch = bankTxs.find(
+        (b) =>
+          !linkedBankIds.has(b.id) &&
+          b.txType !== "RETURN" &&
+          toNumber(b.credit) === amt &&
+          chequeNumbersMatch(receipt.chequeNo, b.chequeNo)
+      );
+      if (chqMatch) return { bankMatch: chqMatch, chequeMismatchFlag };
+    }
+
+    // Priority 2: Exact amount + date proximity (±7 days) + compatible txType
+    const amountMatches = bankTxs.filter((b) => {
+      if (linkedBankIds.has(b.id)) return false;
+      if (b.txType === "RETURN") return false;
+      if (toNumber(b.credit) !== amt) return false;
+      if (b.customerId && receipt.customerId && b.customerId !== receipt.customerId) return false;
+      const daysDiff = Math.abs(b.postDate.getTime() - rTime) / dayMs;
+      if (daysDiff > 7) return false;
+      if (receipt.paymentMode === "CHEQUE" && !b.chequeNo && (b.txType === "IBFT" || b.txType === "RAAST")) {
+        return false;
+      }
+      return true;
+    });
+    if (amountMatches.length >= 1) {
+      amountMatches.sort(
+        (a, b) => Math.abs(a.postDate.getTime() - rTime) - Math.abs(b.postDate.getTime() - rTime)
+      );
+      const best = amountMatches[0];
+      if (receipt.chequeNo && best.chequeNo && !chequeNumbersMatch(receipt.chequeNo, best.chequeNo)) {
+        chequeMismatchFlag = `Cheque # mismatch: sheet says "${receipt.chequeNo}" but bank shows "${best.chequeNo}"`;
+      }
+      return { bankMatch: best, chequeMismatchFlag };
+    }
+
+    // Priority 3: Same Talli fiscalMonth + same customer + exact amount (handles early-next-month clearances & Excel imports > 7 days apart)
+    if (receipt.customerId) {
+      const sameMonthMatches = bankTxs.filter((b) => {
+        if (linkedBankIds.has(b.id)) return false;
+        if (b.txType === "RETURN") return false;
+        if (toNumber(b.credit) !== amt) return false;
+        if (b.customerId !== receipt.customerId) return false;
+        if (receipt.paymentMode === "CHEQUE" && !b.chequeNo && (b.txType === "IBFT" || b.txType === "RAAST")) {
+          return false;
+        }
+        return true;
+      });
+      if (sameMonthMatches.length >= 1) {
+        sameMonthMatches.sort(
+          (a, b) => Math.abs(a.postDate.getTime() - rTime) - Math.abs(b.postDate.getTime() - rTime)
+        );
+        return { bankMatch: sameMonthMatches[0], chequeMismatchFlag };
+      }
+    }
+
+    return { bankMatch: undefined, chequeMismatchFlag };
+  };
 
   // Step 1: Match Paper CHEQUE & ONLINE receipts against Bank Transactions
   for (const receipt of receipts) {
-    // Respect manual user approvals (don't re-flag already approved rows)
+    const amt = roundPKR(toNumber(receipt.totalAmount));
+
+    // Respect manual user approvals, but still attach an unlinked bank transaction if one now exists in this Talli month
     if (receipt.reconcileStatus === "MATCHED" && !receipt.anomalyReason) {
-      if (receipt.linkedBankTxId) linkedBankIds.add(receipt.linkedBankTxId);
+      if (
+        (receipt.paymentMode === "CHEQUE" || receipt.paymentMode === "ONLINE") &&
+        !receipt.linkedBankTxId
+      ) {
+        const { bankMatch } = findMatchingBankTx(receipt, amt);
+        if (bankMatch) {
+          linkedBankIds.add(bankMatch.id);
+          await prisma.incomeReceipt.update({
+            where: { id: receipt.id },
+            data: { linkedBankTxId: bankMatch.id },
+          });
+          await prisma.bankTransaction.update({
+            where: { id: bankMatch.id },
+            data: {
+              customerId: bankMatch.customerId ?? receipt.customerId,
+              reconcileStatus: "MATCHED",
+              anomalyReason: null,
+            },
+          });
+        }
+      }
       continue;
     }
 
     const flags: string[] = [];
     let status: "MATCHED" | "NEEDS_REVIEW" | "ANOMALY" = "MATCHED";
     let matchedBankId = receipt.linkedBankTxId;
-    const amt = roundPKR(toNumber(receipt.totalAmount));
 
     if (!receipt.customerId) {
       flags.push(`Unrecognized customer "${receipt.rawCustomerName}"`);
@@ -110,45 +199,11 @@ export async function runReconciliation(fiscalMonth: string) {
         : undefined;
 
       if (!bankMatch) {
-        // Priority 1: Suffix cheque number + exact amount match
-        if (receipt.chequeNo) {
-          bankMatch = bankTxs.find(
-            (b) =>
-              !linkedBankIds.has(b.id) &&
-              toNumber(b.credit) === amt &&
-              chequeNumbersMatch(receipt.chequeNo, b.chequeNo)
-          );
-        }
-        // Priority 2: Exact amount + date proximity (±7 days) + compatible txType
-        if (!bankMatch) {
-          const rTime = receipt.receiptDate.getTime();
-          const dayMs = 86400000;
-          const amountMatches = bankTxs.filter((b) => {
-            if (linkedBankIds.has(b.id)) return false;
-            if (toNumber(b.credit) !== amt) return false;
-            if (b.customerId && b.customerId !== receipt.customerId) return false;
-            const daysDiff = Math.abs(b.postDate.getTime() - rTime) / dayMs;
-            if (daysDiff > 7) return false;
-            // A paper CHEQUE should not match a pure IBFT/RAAST transfer that has no cheque #
-            if (receipt.paymentMode === "CHEQUE" && !b.chequeNo && (b.txType === "IBFT" || b.txType === "RAAST")) {
-              return false;
-            }
-            return true;
-          });
-          if (amountMatches.length >= 1) {
-            // Pick closest by date
-            amountMatches.sort(
-              (a, b) =>
-                Math.abs(a.postDate.getTime() - rTime) - Math.abs(b.postDate.getTime() - rTime)
-            );
-            bankMatch = amountMatches[0];
-            if (receipt.chequeNo && bankMatch.chequeNo && !chequeNumbersMatch(receipt.chequeNo, bankMatch.chequeNo)) {
-              flags.push(
-                `Cheque # mismatch: sheet says "${receipt.chequeNo}" but bank shows "${bankMatch.chequeNo}"`
-              );
-              status = "ANOMALY";
-            }
-          }
+        const found = findMatchingBankTx(receipt, amt);
+        bankMatch = found.bankMatch;
+        if (found.chequeMismatchFlag) {
+          flags.push(found.chequeMismatchFlag);
+          status = "ANOMALY";
         }
       }
 

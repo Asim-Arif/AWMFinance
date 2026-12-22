@@ -103,6 +103,7 @@ model BankTransaction {
   reconcileStatus String           @default("NEEDS_REVIEW") // MATCHED, NEEDS_REVIEW, ANOMALY, IGNORED
   anomalyReason   String?
   isPosted        Boolean          @default(false)
+  isAudited       Boolean          @default(false)
   createdAt       DateTime         @default(now())
 
   uploadBatch     UploadBatch?     @relation(fields: [uploadBatchId], references: [id], onDelete: SetNull)
@@ -127,6 +128,7 @@ model IncomeReceipt {
   rawCollectedBy  String?
   rawGivenTo      String?
   isPostedOnSheet Boolean            @default(false)
+  isAudited       Boolean            @default(false)
   linkedBankTxId  Int?
   reconcileStatus String             @default("NEEDS_REVIEW") // MATCHED, NEEDS_REVIEW, ANOMALY
   anomalyReason   String?
@@ -168,6 +170,7 @@ model ExpenseEntry {
   rawPaidBy       String?
   linkedBankTxId  Int?
   isPostedOnSheet Boolean          @default(false)
+  isAudited       Boolean          @default(false)
   reconcileStatus String           @default("MATCHED") // MATCHED, NEEDS_REVIEW, ANOMALY
   anomalyReason   String?
   confidence      Float            @default(1.0)

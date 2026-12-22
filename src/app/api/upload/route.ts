@@ -58,9 +58,12 @@ export async function POST(req: Request) {
     const imageDataUrl = `data:${mimeType};base64,${base64}`;
 
     // 1. Fetch known customer names so Gemini maps handwriting accurately on first pass
+    //    (exclude generic "Others / Visits" so Visit rows keep their actual party name)
     const knownCustomers = (
       await prisma.customer.findMany({ select: { name: true }, orderBy: { name: "asc" } })
-    ).map((c) => c.name);
+    )
+      .map((c) => c.name)
+      .filter((name) => !/^others?\s*\/?\s*visits?$/i.test(name.trim()));
 
     // 2. Run Gemini Vision structured extraction
     const extracted = await extractDocumentFromImage(base64, mimeType, knownCustomers);

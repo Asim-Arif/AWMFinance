@@ -158,13 +158,14 @@ Classify the uploaded image into one of:
 
 CRITICAL ACCURACY RULES:
 - Return ONLY valid JSON matching the requested schema. No markdown fences.
-- Convert all dates to YYYY-MM-DD. Note Pakistan date format is DD/MM/YY (e.g. 01/10/26 = 2026-10-01, 17/10/26 = 2026-10-17). If a row's date cell is blank, inherit the previous row's date or null.
+- Convert all dates to YYYY-MM-DD. Note Pakistan date format is DD/MM/YY (e.g. 01/10/26 = 2026-10-01, 17/10/26 = 2026-10-17). If a sheet header specifies a month (e.g. "Nov-26"), resolve ambiguous numeric dates (like 11/7/26 vs 7/11/26) to stay inside that sheet's month rather than flipping day/month into another month. If a row's date cell is blank, inherit the previous row's date or null.
 - Amounts must be pure numbers (strip commas, "/-", "Rs."). Watch carefully for handwritten zeros (e.g., 25,000 vs 2,500) and set confidence < 0.75 if any digit or name is hard to read.
 - For INCOME_PHOTO:
   - If "Cash/Chq" says "chq" or "cheque", set paymentMode="CHEQUE". If "online", set paymentMode="ONLINE". Otherwise "CASH".
   - Check the "Posted" column for cheque numbers (e.g. 1348703133, 36318719, 111802327) or multi-cheque notes ("3 chqs each = 40,456") and put them in chequeNo / note.
   - If a row says "2 months" or "3 months", set monthsCount to 2 or 3.
   - Capture any handwritten margin notes at the top or bottom of the page (like "Cash Imran 50k 17/10/26") in marginNotes.
+  - For Visit / Machine / Other rows, ALWAYS preserve the exact customer/party name written in the Customer column (e.g. "Atlantic", "Proximo", "Richa") — NEVER replace it with "Others / Visits".
   - If "Given To" has a vertical line or bracket spanning multiple rows to "Arfan" or a signature, carry that Given To value to all spanned rows.
 - For BANK_PHOTO:
   - Extract openingBalance, closingBalance, totalDebit, totalCredit, and every transaction row with exact decimal precision (including paisas like .57).

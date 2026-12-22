@@ -760,7 +760,7 @@ function ClosingContent() {
                   Rs. {formatPKR(s.totalBalance)}
                 </div>
               </div>
-              <div className="flex gap-6 text-xs">
+              <div className="flex flex-wrap gap-6 text-xs">
                 <div>
                   <div className="text-slate-400">Contracts</div>
                   <div className="font-bold tabular-nums mt-0.5">{formatPKR(s.totalContract)}</div>
@@ -769,6 +769,12 @@ function ClosingContent() {
                   <div className="text-slate-400">Software</div>
                   <div className="font-bold text-emerald-400 tabular-nums mt-0.5">
                     {formatPKR(s.totalSoftware)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Visits / Other</div>
+                  <div className="font-bold text-amber-300 tabular-nums mt-0.5">
+                    {formatPKR(s.totalOther)}
                   </div>
                 </div>
                 <div>
@@ -853,15 +859,55 @@ function ClosingContent() {
                   <p className="text-slate-400 text-center py-3">No drawings recorded this month.</p>
                 ) : (
                   data?.drawings.map((d) => (
-                    <div key={d.id} className="py-2 flex items-center justify-between">
+                    <div key={d.id} className="py-2 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-semibold text-slate-800">{d.member.name}</span>
                         <span className="ml-1.5 text-[10px] text-slate-400">{d.paymentMode}</span>
                         {d.notes && <div className="text-[11px] text-slate-500">{d.notes}</div>}
                       </div>
-                      <span className="font-bold text-slate-900 tabular-nums">
-                        {formatPKR(d.amount)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-slate-900 tabular-nums">
+                          {formatPKR(d.amount)}
+                        </span>
+                        {!s.isLocked && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = window.confirm(
+                                `Delete drawing for ${d.member.name} (Rs. ${formatPKR(d.amount)})?`
+                              );
+                              if (!ok) return;
+                              const res = await fetch("/api/reconcile", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  action: "DELETE_ITEM",
+                                  itemType: "DRAWING",
+                                  id: d.id,
+                                  fiscalMonth: month,
+                                }),
+                              });
+                              if (res.ok) {
+                                setStatusMsg(
+                                  `Deleted drawing for ${d.member.name} (Rs. ${formatPKR(d.amount)}).`
+                                );
+                              } else {
+                                try {
+                                  const err = await res.json();
+                                  setStatusMsg(err?.error || "Failed to delete drawing.");
+                                } catch {
+                                  setStatusMsg("Failed to delete drawing.");
+                                }
+                              }
+                              await load();
+                            }}
+                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete drawing"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
